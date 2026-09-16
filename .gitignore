@@ -1,0 +1,69 @@
+# Dataset (downloaded/generated locally)
+/data/
+
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pytype/
+
+# Virtual environments and local configuration
+.venv/
+venv/
+env/
+ENV/
+.env
+.env.*
+!.env.example
+
+# Packaging and build output
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Web app dependencies, caches, and logs
+node_modules/
+.vite/
+*.tsbuildinfo
+.eslintcache
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Test and coverage output
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+
+# Training runs, checkpoints, and exported models
+runs/
+logs/
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+/events.out.tfevents.*
+
+# Generated experiment results
+/experiments/comparison-results.json
+/experiments/model-comparison-results/
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Operating-system files
+.DS_Store
+Thumbs.db
