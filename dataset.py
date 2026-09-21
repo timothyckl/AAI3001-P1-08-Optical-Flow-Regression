@@ -51,3 +51,29 @@ def dense_flow(previous: np.ndarray, current: np.ndarray, window_size: int) -> n
     flow = cv2.calcOpticalFlowFarneback(
         previous, current, None,
         pyr_scale=0.5, levels=3, winsize=window_size, iterations=3,
+        poly_n=5, poly_sigma=1.2, flags=0,
+    )
+    flow = cv2.resize(flow, FLOW_SIZE, interpolation=cv2.INTER_AREA)
+    return np.ascontiguousarray(flow.transpose(2, 0, 1), dtype=np.float32)
+
+
+def frame_labels(segment: Path) -> tuple[np.ndarray, np.ndarray]:
+    """Interpolate CAN speed in m/s onto the camera timestamps."""
+    frame_times = np.load(segment / "global_pose/frame_times", allow_pickle=False)
+    can_times = np.load(segment / "processed_log/CAN/speed/t", allow_pickle=False)
+    can_speeds = np.load(segment / "processed_log/CAN/speed/value", allow_pickle=False)
+    if (
+        frame_times.ndim != 1 or len(frame_times) < 2
+        or can_times.ndim != 1 or can_speeds.shape != (len(can_times), 1)
+        or not all(np.isfinite(a).all() for a in (frame_times, can_times, can_speeds))
+        or np.any(np.diff(frame_times) <= 0) or np.any(np.diff(can_times) < 0)
+    ):
+        raise ValueError(f"Invalid camera or CAN metadata in {segment}")
+
+    # Average repeat readings at the same CAN timestamp before interpolating.
+    times, inverse, counts = np.unique(can_times, return_inverse=True, return_counts=True)
+    if len(times) < 2:
+        raise ValueError(f"Too few distinct CAN timestamps in {segment}")
+    speeds = np.bincount(inverse, weights=can_speeds[:, 0]) / counts
+    return frame_times, np.interp(frame_times, times, speeds, left=np.nan, right=np.nan)
+
