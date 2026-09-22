@@ -104,3 +104,29 @@ def load_targets(videos: list[Path], split: str, *, steps: int = 1) -> torch.Ten
 
 
 def read_frame(video: Path, index: int) -> np.ndarray:
+    """Read a frame by its sequential index, including for raw HEVC clips."""
+    if index < 0:
+        raise ValueError("Frame index must be non-negative")
+    capture = cv2.VideoCapture(str(video))
+    try:
+        if not capture.isOpened():
+            raise OSError(f"Cannot open {video}")
+        for _ in range(index):
+            if not capture.grab():
+                raise OSError(f"Cannot decode frame {index} in {video}")
+        ok, frame = capture.read()
+        if not ok:
+            raise OSError(f"Cannot decode frame {index} in {video}")
+        return frame
+    finally:
+        capture.release()
+
+
+def clip_samples(
+    video: Path, steps: int, flow_window: int, *, crop: bool = True,
+) -> Generator[Sample, None, None]:
+    """Decode a clip sequentially and yield complete, non-overlapping samples."""
+    speeds, valid_pairs = pair_labels(video.parent, steps=steps)
+    capture = cv2.VideoCapture(str(video))
+    flows, targets = [], []
+    try:
