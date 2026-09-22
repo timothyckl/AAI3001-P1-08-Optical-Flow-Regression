@@ -77,3 +77,30 @@ def frame_labels(segment: Path) -> tuple[np.ndarray, np.ndarray]:
     speeds = np.bincount(inverse, weights=can_speeds[:, 0]) / counts
     return frame_times, np.interp(frame_times, times, speeds, left=np.nan, right=np.nan)
 
+
+def pair_labels(segment: Path, *, steps: int = 1) -> tuple[np.ndarray, np.ndarray]:
+    """Return pair targets and a mask that keeps only complete windows."""
+    times, speeds = frame_labels(segment)
+    intervals = np.diff(times)
+    covered = np.isfinite(speeds)
+    valid_pairs = (intervals <= MAX_FRAME_INTERVAL) & covered[:-1] & covered[1:]
+    if steps > 1:
+        boundaries = np.flatnonzero(np.diff(valid_pairs, prepend=False, append=False))
+        for start, stop in zip(boundaries[::2], boundaries[1::2]):
+            remainder = (stop - start) % steps
+            valid_pairs[stop - remainder:stop] = False
+    return (speeds[:-1] + speeds[1:]) / 2, valid_pairs
+
+
+def load_targets(videos: list[Path], split: str, *, steps: int = 1) -> torch.Tensor:
+    """Read usable speed targets from clip metadata."""
+    targets = []
+    for video in tqdm(videos, desc=f"Reading {split} speed labels", unit="clip"):
+        speeds, valid_pairs = pair_labels(video.parent, steps=steps)
+        targets.append(speeds[valid_pairs])
+    if not any(batch.size for batch in targets):
+        raise ValueError(f"No usable speed targets for {split}")
+    return torch.from_numpy(np.concatenate(targets).astype(np.float32, copy=False))
+
+
+def read_frame(video: Path, index: int) -> np.ndarray:
