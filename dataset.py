@@ -156,3 +156,30 @@ def clip_samples(
                             torch.tensor(targets, dtype=torch.float32),
                         )
                         flows.clear()
+                        targets.clear()
+                        yield sample
+            else:
+                flows.clear()
+                targets.clear()
+            previous = current
+
+        if capture.grab():
+            raise ValueError(f"More video frames than camera timestamps in {video}")
+    finally:
+        capture.release()
+
+
+class DashcamDataset(IterableDataset[Sample]):
+    """Stream frame pairs in clip order, with each clip assigned to one worker."""
+
+    def __init__(
+        self, videos: Iterable[Path], *, steps: int = 1, flow_window: int = 15,
+        crop: bool = True, training: bool = False, seed: int = 0,
+    ) -> None:
+        if steps < 1 or flow_window < 1:
+            raise ValueError("Sequence length and flow window must be positive")
+        self.videos = sorted(videos)
+        self.steps = steps
+        self.flow_window = flow_window
+        self.crop = crop
+        self.training = training
