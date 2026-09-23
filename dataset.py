@@ -130,3 +130,29 @@ def clip_samples(
     capture = cv2.VideoCapture(str(video))
     flows, targets = [], []
     try:
+        if not capture.isOpened():
+            raise OSError(f"Cannot open {video}")
+        ok, frame = capture.read()
+        if not ok:
+            raise OSError(f"Cannot decode frame 0 in {video}")
+        previous = prepare_frame(frame, crop=crop)
+
+        for index, valid in enumerate(valid_pairs, start=1):
+            ok, frame = capture.read()
+            if not ok:
+                raise OSError(f"Cannot decode frame {index} in {video}")
+            current = prepare_frame(frame, crop=crop)
+            if valid:
+                flow = dense_flow(previous, current, flow_window)
+                target = speeds[index - 1]
+                if steps == 1:
+                    yield torch.from_numpy(flow), torch.tensor(target, dtype=torch.float32)
+                else:
+                    flows.append(flow)
+                    targets.append(target)
+                    if len(flows) == steps:
+                        sample = (
+                            torch.from_numpy(np.stack(flows)),
+                            torch.tensor(targets, dtype=torch.float32),
+                        )
+                        flows.clear()
