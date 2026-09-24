@@ -209,3 +209,29 @@ def configure_worker(_worker_id: int) -> None:
 
 def make_batch_loader(
     dataset: DashcamDataset, batch_size: int, workers: int, device: torch.device,
+) -> DataLoader[Sample]:
+    """Prefetch one batch per worker and pin batches for CUDA transfers."""
+    return DataLoader(
+        dataset,
+        batch_size=batch_size,
+        num_workers=workers,
+        worker_init_fn=configure_worker,
+        prefetch_factor=1 if workers else None,
+        pin_memory=device.type == "cuda",
+        # New worker copies pick up the clip order for each epoch.
+        persistent_workers=False,
+    )
+
+
+def comma2k19_root(data_dir: Path) -> Path:
+    """Find the chunk root when given either the data directory or the dataset itself."""
+    nested = data_dir / "comma2k19"
+    return nested if any(nested.glob(VIDEO_GLOB)) else data_dir
+
+
+def make_loaders(
+    data_dir: Path = DATA_DIR, *, held_out_routes: Iterable[str] | None = None,
+    steps: int = 1, flow_window: int = 15, workers: int = 2, seed: int = 0,
+) -> tuple[DataLoader[Sample], DataLoader[Sample]]:
+    """Build training and test loaders with disjoint routes."""
+    videos = sorted(comma2k19_root(data_dir).glob(VIDEO_GLOB))
