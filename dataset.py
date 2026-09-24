@@ -183,3 +183,29 @@ class DashcamDataset(IterableDataset[Sample]):
         self.flow_window = flow_window
         self.crop = crop
         self.training = training
+        self.seed = seed
+        self.epoch = 0
+
+    def clips_for_epoch(self, epoch: int) -> list[Path]:
+        """Return the clip order used for iteration and batch counting."""
+        videos = self.videos.copy()
+        if self.training:
+            Random(self.seed + epoch).shuffle(videos)
+        return videos
+
+    def __iter__(self) -> Iterator[Sample]:
+        videos = self.clips_for_epoch(self.epoch)
+        worker = get_worker_info()
+        if worker is not None:
+            videos = videos[worker.id::worker.num_workers]
+
+        for video in videos:
+            yield from clip_samples(video, self.steps, self.flow_window, crop=self.crop)
+
+
+def configure_worker(_worker_id: int) -> None:
+    cv2.setNumThreads(1)
+
+
+def make_batch_loader(
+    dataset: DashcamDataset, batch_size: int, workers: int, device: torch.device,
