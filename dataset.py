@@ -235,3 +235,29 @@ def make_loaders(
 ) -> tuple[DataLoader[Sample], DataLoader[Sample]]:
     """Build training and test loaders with disjoint routes."""
     videos = sorted(comma2k19_root(data_dir).glob(VIDEO_GLOB))
+    routes = {video.parent.parent.name for video in videos}
+    if len(routes) < 2:
+        raise ValueError(f"Expected at least two routes in {data_dir}")
+
+    if held_out_routes is None:
+        ordered_routes = sorted(routes)
+        Random(seed).shuffle(ordered_routes)
+        test_routes = set(ordered_routes[:max(1, round(len(routes) * 0.2))])
+    else:
+        test_routes = set(held_out_routes)
+        if not test_routes or test_routes >= routes or test_routes - routes:
+            raise ValueError("Held-out routes must be a non-empty proper subset of available routes")
+
+    training_videos = [v for v in videos if v.parent.parent.name not in test_routes]
+    test_videos = [v for v in videos if v.parent.parent.name in test_routes]
+    dataset_options = dict(steps=steps, flow_window=flow_window, seed=seed)
+    train_dataset = DashcamDataset(training_videos, training=True, **dataset_options)
+    test_dataset = DashcamDataset(test_videos, **dataset_options)
+    loader_options = dict(
+        batch_size=64 if steps == 1 else 16,
+        num_workers=workers,
+        worker_init_fn=configure_worker,
+    )
+    train_loader = DataLoader(train_dataset, **loader_options)
+    test_loader = DataLoader(test_dataset, **loader_options)
+    return train_loader, test_loader
