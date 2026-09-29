@@ -27,3 +27,17 @@ class FlowEncoder(nn.Module):
             _block(2, 32, 5),
             _block(32, 64, 3),
             _block(64, 96, 3),
+            _block(96, 128, 3),
+        )
+        projection = [
+            nn.Flatten(),
+            nn.Dropout(dropout),
+            nn.Linear(128 if spatial_pool else 128 * 4 * 10, feature_dim),
+            nn.ReLU(inplace=True),
+        ]
+        if spatial_pool:
+            projection.insert(0, nn.AdaptiveAvgPool2d(1))
+        self.project = nn.Sequential(*projection)
+
+    def forward(self, flows: torch.Tensor) -> torch.Tensor:
+        return self.project(self.features(flows / FLOW_STD))
