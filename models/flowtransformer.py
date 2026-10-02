@@ -29,3 +29,18 @@ class FlowTransformer(nn.Module):
         self.head = nn.Linear(feature_dim, 1)
 
     def predict_features(self, features: torch.Tensor) -> torch.Tensor:
+        """Regress each step using only features at or before that step."""
+        steps = features.shape[1]
+        if not 1 <= steps <= self.context_length:
+            raise ValueError("sequence length must be within the context length")
+        if self.position is not None:
+            positions = torch.arange(steps, device=features.device)
+            features = features + self.position(positions)
+        mask = torch.ones(steps, steps, device=features.device, dtype=torch.bool).triu(1)
+        sequence = self.transformer(features, mask=mask)
+        return self.head(sequence).squeeze(-1) * SPEED_STD + SPEED_MEAN
+
+    def forward(self, flows: torch.Tensor) -> torch.Tensor:
+        batch, steps = flows.shape[:2]
+        features = self.encoder(flows.flatten(0, 1)).reshape(batch, steps, -1)
+        return self.predict_features(features)
