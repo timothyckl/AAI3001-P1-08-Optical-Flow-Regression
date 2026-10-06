@@ -39,3 +39,24 @@ def atomic_output(path: Path) -> Iterator[BinaryIO]:
             temporary.unlink(missing_ok=True)
 
 
+def write_json(path: Path, contents: dict[str, object]) -> None:
+    payload = json.dumps(contents, indent=2, allow_nan=False)
+    with atomic_output(path) as output:
+        output.write((payload + "\n").encode("utf-8"))
+
+
+def prepare_output(output_dir: Path, filename: str, manifest: dict[str, object]) -> None:
+    """Create a run manifest or verify the settings before reusing saved work."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    path = output_dir / filename
+    if path.exists():
+        if json.loads(path.read_text(encoding="utf-8")) != manifest:
+            raise ValueError(f"The saved splits or settings differ in {output_dir}")
+    else:
+        if any(output_dir.iterdir()):
+            raise ValueError(f"Expected an empty output directory: {output_dir}")
+        write_json(path, manifest)
+
+
+def select_device() -> torch.device:
+    """Select the available device and configure CPU preprocessing."""
