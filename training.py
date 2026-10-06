@@ -60,3 +60,23 @@ def prepare_output(output_dir: Path, filename: str, manifest: dict[str, object])
 
 def select_device() -> torch.device:
     """Select the available device and configure CPU preprocessing."""
+    cv2.setNumThreads(1)
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    torch.set_num_threads(min(4, torch.get_num_threads()))
+    return torch.device("cpu")
+
+
+def augment(flows: torch.Tensor, targets: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Flip and scale each sample consistently across its frames, then add flow noise."""
+    device = flows.device
+    flow_shape = (len(flows),) + (1,) * (flows.ndim - 1)
+    target_shape = (len(targets),) + (1,) * (targets.ndim - 1)
+    mirror = torch.rand(len(flows), device=device) < 0.5
+    mirror = mirror.reshape(flow_shape)
+    flows = torch.where(mirror, flows.flip(-1), flows)
+    dx = torch.where(mirror, -flows[..., :1, :, :], flows[..., :1, :, :])
+    flows = torch.cat((dx, flows[..., 1:, :, :]), dim=-3)
+    scale = torch.exp((2 * torch.rand(len(flows), device=device) - 1) * math.log(1.3))
