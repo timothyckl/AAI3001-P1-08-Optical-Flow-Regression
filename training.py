@@ -101,3 +101,23 @@ def optimiser_steps(dataset: DashcamDataset, batch_size: int, workers: int, epoc
         for video in dataset.videos
     }
     worker_count = max(1, workers)
+    total = 0
+    for epoch in range(epochs):
+        clips = dataset.clips_for_epoch(epoch)
+        for worker in range(worker_count):
+            count = sum(samples[video] for video in clips[worker::worker_count])
+            total += math.ceil(count / batch_size)
+    return total
+
+
+def train_model(
+    name: str, model: nn.Module, loader: DataLoader[Sample], total: int,
+    steps: int, device: torch.device, *, epochs: int = 1,
+    on_epoch_end: Callable[[int], None] | None = None,
+    learning_rate: float = cnn_config.learning_rate, weight_decay: float = cnn_config.weight_decay,
+    augmentation: bool = True,
+) -> float:
+    """Train for the requested epochs and report throughput excluding callbacks."""
+    batch_size = loader.batch_size
+    if batch_size is None:
+        raise ValueError("The training loader must batch frame pairs")
