@@ -80,3 +80,24 @@ def augment(flows: torch.Tensor, targets: torch.Tensor) -> tuple[torch.Tensor, t
     dx = torch.where(mirror, -flows[..., :1, :, :], flows[..., :1, :, :])
     flows = torch.cat((dx, flows[..., 1:, :, :]), dim=-3)
     scale = torch.exp((2 * torch.rand(len(flows), device=device) - 1) * math.log(1.3))
+    flows = flows * scale.reshape(flow_shape) + 0.05 * torch.randn_like(flows)
+    return flows, targets * scale.reshape(target_shape)
+
+
+def predict_speeds(model: Model, flows: torch.Tensor) -> torch.Tensor:
+    """Align the models' predictions with the batch and time axes of their targets."""
+    if isinstance(model, FlowGRU):
+        speeds, _ = model(flows)
+        return speeds
+    if isinstance(model, FlowCNN) and flows.ndim == 5:
+        return model(flows.flatten(0, 1)).reshape(flows.shape[:2])
+    return model(flows)
+
+
+def optimiser_steps(dataset: DashcamDataset, batch_size: int, workers: int, epochs: int) -> int:
+    """Count batches including the last partial batch from each worker."""
+    samples = {
+        video: int(pair_labels(video.parent, steps=dataset.steps)[1].sum()) // dataset.steps
+        for video in dataset.videos
+    }
+    worker_count = max(1, workers)
