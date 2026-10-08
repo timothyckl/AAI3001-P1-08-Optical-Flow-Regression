@@ -121,3 +121,24 @@ def train_model(
     batch_size = loader.batch_size
     if batch_size is None:
         raise ValueError("The training loader must batch frame pairs")
+    if epochs < 1:
+        raise ValueError("epochs must be at least 1")
+    optimiser = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
+    if loader.num_workers and isinstance(loader.dataset, DashcamDataset):
+        total_steps = optimiser_steps(loader.dataset, batch_size, loader.num_workers, epochs)
+    else:
+        total_steps = epochs * math.ceil(total / (batch_size * steps))
+    scheduler = torch.optim.lr_scheduler.OneCycleLR(
+        optimiser, max_lr=learning_rate, total_steps=total_steps,
+    )
+    non_blocking = loader.pin_memory and device.type == "cuda"
+    elapsed = 0.0
+    for epoch in range(epochs):
+        start = perf_counter()
+        model.train()
+        if isinstance(loader.dataset, DashcamDataset):
+            loader.dataset.epoch = epoch
+        seen = 0
+        with tqdm(
+            total=total, desc=f"{name} training {epoch + 1}/{epochs}",
+            unit="pair", dynamic_ncols=True,
