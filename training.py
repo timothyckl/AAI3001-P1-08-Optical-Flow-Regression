@@ -142,3 +142,23 @@ def train_model(
         with tqdm(
             total=total, desc=f"{name} training {epoch + 1}/{epochs}",
             unit="pair", dynamic_ncols=True,
+        ) as progress:
+            for flows, targets in loader:
+                flows = flows.to(device, non_blocking=non_blocking)
+                targets = targets.to(device, non_blocking=non_blocking)
+                if augmentation:
+                    flows, targets = augment(flows, targets)
+                optimiser.zero_grad(set_to_none=True)
+                predictions = predict_speeds(model, flows)
+                if predictions.shape != targets.shape:
+                    raise ValueError(f"{name} prediction and target shapes differ")
+                loss = ((predictions - targets) / SPEED_STD).square().mean()
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0)
+                optimiser.step()
+                scheduler.step()
+                seen += targets.numel()
+                progress.update(targets.numel())
+        if seen != total:
+            raise ValueError(f"Expected {total} training pairs in epoch {epoch + 1}, got {seen}")
+        elapsed += perf_counter() - start
