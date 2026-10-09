@@ -162,3 +162,24 @@ def train_model(
         if seen != total:
             raise ValueError(f"Expected {total} training pairs in epoch {epoch + 1}, got {seen}")
         elapsed += perf_counter() - start
+        if on_epoch_end is not None:
+            on_epoch_end(epoch + 1)
+    return epochs * total / elapsed
+
+
+@torch.inference_mode()
+def evaluate(
+    models: dict[str, Model], loader: DataLoader[Sample], total: int, device: torch.device,
+    *, desc: str = "Validating all four models",
+) -> tuple[dict[str, dict[str, float]], float]:
+    """Score every model on the same frame pairs and report validation throughput."""
+    for model in models.values():
+        if isinstance(model, nn.Module):
+            model.eval()
+    absolute_error = torch.zeros(len(models), dtype=torch.float64)
+    squared_error = torch.zeros_like(absolute_error)
+    seen = 0
+    start = perf_counter()
+    non_blocking = loader.pin_memory and device.type == "cuda"
+    with tqdm(total=total, desc=desc, unit="pair", dynamic_ncols=True) as progress:
+        for flows, targets in loader:
