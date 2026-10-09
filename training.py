@@ -183,3 +183,23 @@ def evaluate(
     non_blocking = loader.pin_memory and device.type == "cuda"
     with tqdm(total=total, desc=desc, unit="pair", dynamic_ncols=True) as progress:
         for flows, targets in loader:
+            flows = flows.to(device, non_blocking=non_blocking)
+            predictions = torch.stack([predict_speeds(model, flows) for model in models.values()])
+            if predictions.shape[1:] != targets.shape:
+                raise ValueError("Validation prediction and target shapes differ")
+            errors = (predictions.cpu().double() - targets).flatten(1)
+            absolute_error += errors.abs().sum(dim=1)
+            squared_error += errors.square().sum(dim=1)
+            seen += targets.numel()
+            progress.update(targets.numel())
+    if seen != total:
+        raise ValueError(f"Expected {total} validation pairs, got {seen}")
+
+    metrics = {
+        name: {
+            "mae_mps": absolute_error[index].item() / seen,
+            "mse_mps2": squared_error[index].item() / seen,
+        }
+        for index, name in enumerate(models)
+    }
+    return metrics, seen / (perf_counter() - start)
