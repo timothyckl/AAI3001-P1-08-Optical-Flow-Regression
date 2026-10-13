@@ -58,3 +58,22 @@ class KFoldCV:
         for routes in routes_by_vehicle.values():
             if self.shuffle:
                 rng.shuffle(routes)
+            routes.sort(key=pairs_by_route.__getitem__, reverse=True)
+            vehicle_pairs = [0] * self.n_splits
+            vehicle_route_counts = [0] * self.n_splits
+            for route in routes:
+                fold = min(
+                    range(self.n_splits),
+                    key=lambda i: (vehicle_pairs[i], fold_pairs[i], vehicle_route_counts[i]),
+                )
+                route_fold[route] = fold
+                vehicle_pairs[fold] += pairs_by_route[route]
+                fold_pairs[fold] += pairs_by_route[route]
+                vehicle_route_counts[fold] += 1
+
+        if any(count == 0 for count in fold_pairs):
+            raise ValueError("Every fold needs scoreable validation pairs")
+
+        assignments = np.array([route_fold[route] for route in groups])
+        for fold in range(self.n_splits):
+            yield np.flatnonzero(assignments != fold), np.flatnonzero(assignments == fold)
