@@ -38,3 +38,23 @@ class KFoldCV:
         """Yield training and validation indices, keeping each route together."""
         if groups is None or len(groups) != len(X):
             raise ValueError("Provide one route ID per clip")
+        if y is not None and len(y) != len(X):
+            raise ValueError("X and y must have the same length")
+        if len(set(groups)) < self.n_splits:
+            raise ValueError("Need at least as many routes as folds")
+
+        pairs_by_route: Counter[str] = Counter()
+        for video, route in zip(X, groups, strict=True):
+            _, valid = pair_labels(video.parent, steps=self.sequence_length)
+            pairs_by_route[route] += int(valid.sum())
+
+        routes_by_vehicle: dict[str, list[str]] = defaultdict(list)
+        for route in sorted(pairs_by_route):
+            routes_by_vehicle[route.split("|", 1)[0]].append(route)
+
+        route_fold: dict[str, int] = {}
+        fold_pairs = [0] * self.n_splits
+        rng = Random(self.random_state)
+        for routes in routes_by_vehicle.values():
+            if self.shuffle:
+                rng.shuffle(routes)
