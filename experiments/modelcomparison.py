@@ -146,3 +146,52 @@ def run_fold(
     for name, config in configs.items():
         steps = config.steps
         if steps not in train_counts:
+            split = "training" if steps == 1 else "sequence training"
+            train_counts[steps] = len(load_targets(training, split, steps=steps))
+        key = (config.crop, config.flow_window)
+        if key not in validation_loaders:
+            validation_loaders[key] = make_batch_loader(
+                DashcamDataset(
+                    validation, steps=VALIDATION_STEPS, flow_window=config.flow_window, crop=config.crop,
+                ),
+                batch_size=VALIDATION_BATCH_SIZE, workers=workers, device=device,
+            )
+            models_by_preprocessing[key] = {}
+        torch.manual_seed(config.seed)
+        model = MODEL_CLASSES[name](**dict(config.model_args)).to(device)
+        dataset = DashcamDataset(
+            training, steps=steps, flow_window=config.flow_window, crop=config.crop,
+            training=True, seed=config.seed,
+        )
+        loader = make_batch_loader(dataset, config.batch_size, workers, device)
+        training_runs[name] = fit_fold_model(
+            name, model, loader, validation_loaders[key], fold_dir / f"{name}.pt", device,
+            training_count=train_counts[steps], validation_count=validation_count, config=config,
+        )
+        models_by_preprocessing[key][name] = model
+
+    if baseline is not None:
+        key = next(iter(models_by_preprocessing))
+        models_by_preprocessing[key] = {"baseline": baseline, **models_by_preprocessing[key]}
+    metrics = {}
+    evaluation_time = 0.0
+    for key, models in models_by_preprocessing.items():
+        scores, rate = evaluate(
+            models, validation_loaders[key], validation_count, device, desc="Validating fold models",
+        )
+        metrics.update(scores)
+        evaluation_time += validation_count / rate
+    epochs = {name: config.epochs for name, config in configs.items()}
+    epoch_counts = set(epochs.values())
+    report.update({
+        "training": {"epochs": next(iter(epoch_counts)) if len(epoch_counts) == 1 else epochs,
+                     "models": training_runs},
+        "validation": {
+            "device": device.type,
+            "pairs": validation_count,
+            "pairs_per_second": validation_count / evaluation_time,
+            "metrics": metrics,
+        },
+    })
+    write_json(metrics_path, report)
+    return validation_count, metrics
