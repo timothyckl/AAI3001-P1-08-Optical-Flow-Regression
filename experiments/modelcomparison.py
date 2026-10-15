@@ -97,3 +97,52 @@ def fit_fold_model(
         epochs=epochs, on_epoch_end=validate_epoch,
         learning_rate=config.learning_rate, weight_decay=config.weight_decay,
         augmentation=config.augmentation,
+    )
+    checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+    model.load_state_dict(checkpoint["state_dict"])
+    training = {
+        "batch_size": loader.batch_size,
+        "device": device.type,
+        "pairs": training_count,
+        "pairs_per_second": rate,
+        "best_epoch": checkpoint["best_epoch"],
+        "best_validation_mse_mps2": checkpoint["best_validation_mse_mps2"],
+        "validation_history": history,
+    }
+    # Mark the checkpoint as reusable only after all epochs have completed.
+    checkpoint["training"] = training
+    with atomic_output(checkpoint_path) as output:
+        torch.save(checkpoint, output)
+    return training
+
+
+def run_fold(
+    training: list[Path], validation: list[Path], fold_dir: Path,
+    device: torch.device, *, configs: dict[str, Config], include_baseline: bool = True,
+    workers: int = 0,
+) -> FoldResult:
+    """Train or restore each fold model, then score them on shared windows."""
+    fold_dir.mkdir(exist_ok=True)
+    metrics_path = fold_dir / "metrics.json"
+    if metrics_path.exists():
+        report = json.loads(metrics_path.read_text(encoding="utf-8"))
+        tqdm.write(f"Using saved metrics for {fold_dir.name}")
+        return report["validation"]["pairs"], report["validation"]["metrics"]
+
+    validation_count = len(load_targets(validation, "validation", steps=VALIDATION_STEPS))
+    report: dict[str, object] = {}
+    train_counts: dict[int, int] = {}
+    baseline = None
+    if include_baseline:
+        train_targets = load_targets(training, "training")
+        train_counts[1] = len(train_targets)
+        baseline = Baseline()
+        baseline.fit(train_targets)
+        report["baseline_speed_mps"] = baseline.speed
+    training_runs: dict[str, dict[str, object]] = {}
+    validation_loaders: dict[tuple[bool, int], DataLoader[Sample]] = {}
+    models_by_preprocessing: dict[tuple[bool, int], dict[str, Model]] = {}
+
+    for name, config in configs.items():
+        steps = config.steps
+        if steps not in train_counts:
