@@ -244,3 +244,52 @@ def cross_validate(
     data_dir: Path, output_dir: Path, seed: int, *, workers: int = 0,
 ) -> dict[str, object]:
     """Compare the baseline and neural models within the existing training pool."""
+    data_dir = data_dir.resolve()
+    clip_root = comma2k19_root(data_dir)
+    train_loader, _ = make_loaders(clip_root, workers=0)
+    videos = train_loader.dataset.videos
+    groups = [video.parent.parent.name for video in videos]
+    cv = KFoldCV(
+        n_splits=N_SPLITS, shuffle=True, random_state=seed, sequence_length=VALIDATION_STEPS,
+    )
+    tqdm.write("Assigning training routes to cross-validation folds")
+    splits = list(cv.split(videos, groups=groups))
+    run_configs = {name: replace(config, epochs=EPOCHS, seed=seed) for name, config in configs.items()}
+
+    manifest: dict[str, object] = {
+        "data_dir": str(data_dir),
+        "n_splits": cv.get_n_splits(),
+        "checkpoint_selection": "lowest_validation_mse",
+        "sequence_length": VALIDATION_STEPS,
+        **manifest_settings(run_configs),
+        "folds": [
+            {
+                "fold": fold,
+                "validation_routes": sorted({groups[i] for i in validation}),
+                "validation_clips": [str(videos[i].relative_to(clip_root)) for i in validation],
+            }
+            for fold, (_, validation) in enumerate(splits, start=1)
+        ],
+    }
+    folds = [
+        (fold, [videos[i] for i in training], [videos[i] for i in validation])
+        for fold, (training, validation) in enumerate(splits, start=1)
+    ]
+    return run_folds(folds, output_dir, manifest, configs=run_configs, workers=workers)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
+    parser.add_argument("--seed", type=int, default=0, help="Fold assignment and initialisation seed")
+    parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
+    parser.add_argument("--workers", type=int, default=0, help="DataLoader workers (default: 0)")
+    args = parser.parse_args()
+    if args.workers < 0:
+        parser.error("--workers must be non-negative")
+    results = cross_validate(args.data_dir, args.output_dir, args.seed, workers=args.workers)
+    print(json.dumps(results, indent=2))
+
+
+if __name__ == "__main__":
+    main()
