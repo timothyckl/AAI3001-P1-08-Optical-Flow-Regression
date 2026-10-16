@@ -195,3 +195,52 @@ def run_fold(
     })
     write_json(metrics_path, report)
     return validation_count, metrics
+
+
+def summarise(results: list[FoldResult]) -> dict[str, object]:
+    """Report fold variation and errors pooled by validation pair count."""
+    total = sum(count for count, _ in results)
+    models = {}
+    for name, model_metrics in results[0][1].items():
+        models[name] = {}
+        for metric in model_metrics:
+            values = [metrics[name][metric] for _, metrics in results]
+            models[name][metric] = {
+                "mean": fmean(values),
+                "std": stdev(values) if len(values) > 1 else None,
+                "pooled": sum(count * metrics[name][metric] for count, metrics in results) / total,
+            }
+    return {"folds": len(results), "validation_pairs": total, "models": models}
+
+
+def run_folds(
+    folds: list[Fold], output_dir: Path, manifest: dict[str, object], *,
+    configs: dict[str, Config], include_baseline: bool = True, workers: int = 0,
+) -> dict[str, object]:
+    """Run or resume the specified folds with their recorded settings."""
+    manifest = manifest.copy()
+    if workers:
+        manifest["workers"] = workers
+    else:
+        manifest.pop("workers", None)
+    prepare_output(output_dir, "folds.json", manifest)
+    device = select_device()
+    results: list[FoldResult] = []
+    with tqdm(total=len(folds), desc="Validation folds", unit="fold") as progress:
+        for fold, training, validation in folds:
+            progress.set_postfix_str(f"fold {fold}")
+            results.append(run_fold(
+                training, validation, output_dir / f"fold-{fold}", device,
+                configs=configs, include_baseline=include_baseline, workers=workers,
+            ))
+            progress.update()
+
+    summary = summarise(results)
+    write_json(output_dir / "summary.json", summary)
+    return summary
+
+
+def cross_validate(
+    data_dir: Path, output_dir: Path, seed: int, *, workers: int = 0,
+) -> dict[str, object]:
+    """Compare the baseline and neural models within the existing training pool."""
