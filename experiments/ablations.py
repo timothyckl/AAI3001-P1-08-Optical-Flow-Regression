@@ -56,3 +56,22 @@ def saved_folds(data_dir: Path, entries: list[dict]) -> list[Fold]:
     """Restore and verify the exact route and clip membership of each fold."""
     clip_root = comma2k19_root(data_dir)
     train_loader, _ = make_loaders(clip_root, workers=0)
+    videos = train_loader.dataset.videos
+    folds: list[Fold] = []
+    seen_routes: set[str] = set()
+    all_routes = {video.parent.parent.name for video in videos}
+    if [entry["fold"] for entry in entries] != list(range(1, N_SPLITS + 1)):
+        raise ValueError("The reference must contain all five numbered folds")
+
+    for entry in entries:
+        fold = entry["fold"]
+        routes = set(entry["validation_routes"])
+        if not routes or not routes <= all_routes or routes & seen_routes:
+            raise ValueError(f"Invalid or overlapping validation routes for fold {fold}")
+        seen_routes.update(routes)
+        training = [video for video in videos if video.parent.parent.name not in routes]
+        validation = [video for video in videos if video.parent.parent.name in routes]
+        clips = [video.relative_to(clip_root).as_posix() for video in validation]
+        if sorted(clips) != sorted(entry["validation_clips"]):
+            raise ValueError(f"Validation clips differ from the reference in fold {fold}")
+        folds.append((fold, training, validation))
