@@ -75,3 +75,22 @@ def saved_folds(data_dir: Path, entries: list[dict]) -> list[Fold]:
         if sorted(clips) != sorted(entry["validation_clips"]):
             raise ValueError(f"Validation clips differ from the reference in fold {fold}")
         folds.append((fold, training, validation))
+    if seen_routes != all_routes:
+        raise ValueError("The saved folds do not cover the current training routes")
+    return folds
+
+
+def reference_differences(
+    comparison_dir: Path, output_dir: Path, folds: list[Fold], model_names: tuple[str, ...],
+) -> dict[str, object]:
+    """Compare the variant with the reference on the same scored fold pairs."""
+    differences = []
+    matched: list[FoldResult] = []
+    pending = []
+    for fold, _, _ in folds:
+        reference_path = comparison_dir / f"fold-{fold}" / "metrics.json"
+        if not reference_path.is_file():
+            pending.append(fold)
+            continue
+        report_path = output_dir / f"fold-{fold}" / "metrics.json"
+        reference = json.loads(reference_path.read_text(encoding="utf-8"))["validation"]
