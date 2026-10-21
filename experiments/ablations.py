@@ -94,3 +94,22 @@ def reference_differences(
             continue
         report_path = output_dir / f"fold-{fold}" / "metrics.json"
         reference = json.loads(reference_path.read_text(encoding="utf-8"))["validation"]
+        variant = json.loads(report_path.read_text(encoding="utf-8"))["validation"]
+        if variant["pairs"] != reference["pairs"]:
+            raise ValueError(f"Scored pair counts differ for fold {fold}")
+        scores = {
+            name: {
+                metric: value - reference["metrics"][name][metric]
+                for metric, value in variant["metrics"][name].items()
+            }
+            for name in model_names
+        }
+        differences.append({"fold": fold, "pairs": variant["pairs"], "metrics": scores})
+        matched.append((variant["pairs"], scores))
+
+    return {
+        "comparison_dir": str(comparison_dir),
+        "pending_folds": pending,
+        "folds": differences,
+        "summary": summarise(matched) if matched else None,
+    }
