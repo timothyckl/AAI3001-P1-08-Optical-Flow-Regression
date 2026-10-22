@@ -113,3 +113,22 @@ def reference_differences(
         "folds": differences,
         "summary": summarise(matched) if matched else None,
     }
+
+
+def main() -> None:
+    options = ABLATIONS | HYPERPARAMETER_SWEEPS
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--comparison-dir", type=Path, required=True, help="Saved 30-epoch reference run")
+    parser.add_argument("--data-dir", type=Path, help="Use this data path for the reference clips")
+    parser.add_argument(
+        "--ablation", choices=options, required=True,
+        help="Ablation or hyperparameter sweep setting",
+    )
+    parser.add_argument("--value", type=float, required=True)
+    parser.add_argument("--model", choices=configs, help="Run only this applicable model")
+    parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--workers", type=int, default=0, help="DataLoader workers (default: 0)")
+    args = parser.parse_args()
+    if args.workers < 0:
+        parser.error("--workers must be non-negative")
+
