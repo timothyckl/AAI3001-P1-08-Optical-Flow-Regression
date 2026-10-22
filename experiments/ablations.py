@@ -132,3 +132,22 @@ def main() -> None:
     if args.workers < 0:
         parser.error("--workers must be non-negative")
 
+    parameter = args.ablation
+    option = options[parameter]
+    values = option["values"]
+    if args.value not in values:
+        parser.error(f"--value for {parameter} must be one of {', '.join(f'{value:g}' for value in values)}")
+    value = next(value for value in values if value == args.value)
+    model_names = option.get("models", tuple(configs))
+    if args.model is not None:
+        if args.model not in model_names:
+            parser.error(f"{parameter} applies to {', '.join(model_names)}")
+        model_names = (args.model,)
+
+    run_name = f"{parameter.replace('_', '-')}-{value:g}"
+    if args.model is not None:
+        run_name = f"{run_name}-{args.model}"
+    output_dir = args.output_dir or OUTPUT_DIR / run_name
+    comparison_dir = args.comparison_dir.resolve()
+
+    reference = load_reference(comparison_dir)
