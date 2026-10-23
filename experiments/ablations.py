@@ -170,3 +170,22 @@ def main() -> None:
     manifest = {
         **{key: value for key, value in reference.items() if key != "model_settings"},
         "data_dir": str(data_dir),
+        "n_splits": len(folds),
+        "ablation": {"parameter": parameter, "value": value},
+        "crop": first.crop,
+        "model_args": dict(first.model_args),
+        **manifest_settings(run_configs),
+        "folds": [entry for entry in reference["folds"] if entry["fold"] in fold_ids],
+    }
+    summary = run_folds(
+        folds, output_dir, manifest, configs=run_configs, include_baseline=False, workers=args.workers,
+    )
+    summary["delta_from_reference"] = reference_differences(
+        comparison_dir, output_dir, folds, model_names,
+    )
+    write_json(output_dir / "summary.json", summary)
+    print(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    main()
