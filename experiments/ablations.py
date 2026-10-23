@@ -151,3 +151,22 @@ def main() -> None:
     comparison_dir = args.comparison_dir.resolve()
 
     reference = load_reference(comparison_dir)
+    run_configs = {}
+    for name in model_names:
+        config = replace(configs[name], epochs=EPOCHS, seed=reference["seed"])
+        if parameter in ("feature_dim", "spatial_pool", "hidden", "positional_embedding", "heads"):
+            model_args = dict(config.model_args)
+            model_args[parameter] = value
+            run_configs[name] = replace(config, model_args=tuple(model_args.items()))
+        else:
+            run_configs[name] = replace(config, **{parameter: value})
+
+    data_dir = (args.data_dir or Path(reference["data_dir"])).resolve()
+    folds = saved_folds(data_dir, reference["folds"])
+    if parameter == "augmentation":
+        folds = [fold for fold in folds if fold[0] == 3]
+    fold_ids = {fold[0] for fold in folds}
+    first = next(iter(run_configs.values()))
+    manifest = {
+        **{key: value for key, value in reference.items() if key != "model_settings"},
+        "data_dir": str(data_dir),
