@@ -30,3 +30,33 @@ from training import (
 OUTPUT_DIR = Path(__file__).resolve().parent / "testing-results"
 PREDICTION_BATCH_SIZE = 256
 
+cnn_config = replace(cnn_config, flow_window=9, epochs=23)
+gru_config = replace(gru_config, model_args=(("hidden", 256),), epochs=16)
+transformer_config = replace(transformer_config, epochs=21)
+
+
+def predict_segment(model: nn.Module, flows: torch.Tensor, device: torch.device) -> np.ndarray:
+    """Predict a contiguous segment, starting with empty temporal context."""
+    predictions = []
+    if isinstance(model, FlowGRU):
+        state = None
+        for batch in flows.split(PREDICTION_BATCH_SIZE):
+            speeds, state = model(batch.unsqueeze(0).to(device), state)
+            predictions.append(speeds[0])
+    elif isinstance(model, FlowTransformer):
+        features = torch.cat([
+            model.encoder(batch.to(device)) for batch in flows.split(PREDICTION_BATCH_SIZE)
+        ])
+        length = model.context_length
+        prefix = min(len(features), length - 1)
+        if prefix:
+            predictions.append(model.predict_features(features[:prefix].unsqueeze(0))[0])
+        if len(features) >= length:
+            # Each full window predicts its last pair. The prefix uses shorter causal windows.
+            windows = features.unfold(0, length, 1).permute(0, 2, 1)
+            for batch in windows.split(PREDICTION_BATCH_SIZE):
+                predictions.append(model.predict_features(batch)[:, -1])
+    else:
+        for batch in flows.split(PREDICTION_BATCH_SIZE):
+            predictions.append(model(batch.to(device)))
+    return torch.cat(predictions).cpu().numpy()
