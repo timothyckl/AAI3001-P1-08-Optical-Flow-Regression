@@ -92,3 +92,34 @@ def clip_predictions(
 @torch.inference_mode()
 def score_raw(
     name: str, model: Model, videos: list[Path], data_dir: Path, output_dir: Path,
+    device: torch.device, config: Config | None = None,
+) -> dict[str, object]:
+    """Save raw predictions and compute pair-weighted errors by vehicle."""
+    if isinstance(model, nn.Module):
+        model.eval()
+    counts: Counter[str] = Counter()
+    absolute_error: dict[str, float] = defaultdict(float)
+    squared_error: dict[str, float] = defaultdict(float)
+
+    with atomic_output(output_dir / f"{name}-predictions.csv") as output:
+        with TextIOWrapper(output, encoding="utf-8", newline="") as text:
+            writer = csv.writer(text)
+            writer.writerow(("clip", "vehicle", "previous_frame", "current_frame", "target_mps", "raw_mps"))
+            for video in tqdm(videos, desc=f"{name} held-out test", unit="clip"):
+                vehicle = video.parent.parent.name.split("|", 1)[0]
+                relative = video.relative_to(data_dir).as_posix()
+                for indices, targets, raw in clip_predictions(model, video, device, config):
+                    if raw.shape != targets.shape or not np.isfinite(raw).all():
+                        raise ValueError(f"Invalid predictions for {name} in {video}")
+                    error = raw.astype(np.float64) - targets
+                    counts[vehicle] += len(indices)
+                    absolute_error[vehicle] += float(np.abs(error).sum())
+                    squared_error[vehicle] += float(np.square(error).sum())
+                    writer.writerows(
+                        (relative, vehicle, index, index + 1, target, prediction)
+                        for index, target, prediction in zip(indices, targets, raw, strict=True)
+                    )
+            if not counts:
+                raise ValueError("The held-out routes contain no usable frame pairs")
+
+    pairs = counts.total()
