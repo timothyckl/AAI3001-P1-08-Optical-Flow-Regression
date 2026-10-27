@@ -60,3 +60,35 @@ def predict_segment(model: nn.Module, flows: torch.Tensor, device: torch.device)
         for batch in flows.split(PREDICTION_BATCH_SIZE):
             predictions.append(model(batch.to(device)))
     return torch.cat(predictions).cpu().numpy()
+
+
+def clip_predictions(
+    model: Model, video: Path, device: torch.device, config: Config | None,
+) -> Iterator[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Yield pair indices, speed targets and raw predictions for a clip."""
+    targets, valid = pair_labels(video.parent)
+    indices = np.flatnonzero(valid)
+    if isinstance(model, Baseline):
+        if len(indices):
+            yield indices, targets[indices].astype(np.float32), np.asarray(model.predict(len(indices)))
+        return
+
+    assert config is not None
+    # Invalid pairs break temporal continuity, even within one video file.
+    boundaries = np.flatnonzero(np.diff(indices) != 1) + 1
+    with closing(clip_samples(video, 1, config.flow_window, crop=config.crop)) as samples:
+        for segment in np.split(indices, boundaries):
+            if not len(segment):
+                continue
+            batch = list(islice(samples, len(segment)))
+            if len(batch) != len(segment):
+                raise ValueError(f"Missing flow pairs in {video}")
+            flows = torch.stack([flow for flow, _ in batch])
+            yield segment, targets[segment].astype(np.float32), predict_segment(model, flows, device)
+        if next(samples, None) is not None:
+            raise ValueError(f"Unexpected extra flow pairs in {video}")
+
+
+@torch.inference_mode()
+def score_raw(
+    name: str, model: Model, videos: list[Path], data_dir: Path, output_dir: Path,
