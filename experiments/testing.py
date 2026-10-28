@@ -155,3 +155,34 @@ def run_test(
         "data_dir": str(data_dir),
         "training_clips": [video.relative_to(clip_root).as_posix() for video in training],
         "test_clips": [video.relative_to(clip_root).as_posix() for video in held_out],
+        "configs": {name: {**asdict(config), "model_args": dict(config.model_args)}
+                    for name, config in configs.items()},
+    }
+    if workers:
+        manifest["workers"] = workers
+    prepare_output(output_dir, "settings.json", manifest)
+    device = select_device()
+    targets = load_targets(training, "training")
+    train_counts = {1: len(targets)}
+    baseline = Baseline()
+    baseline.fit(targets)
+    metrics = {"baseline": score_raw("baseline", baseline, held_out, clip_root, output_dir, device)}
+    pairs = metrics["baseline"]["pairs"]
+
+    for name, config in configs.items():
+        assert config.epochs is not None
+        torch.manual_seed(config.seed)
+        model = MODEL_CLASSES[name](**dict(config.model_args)).to(device)
+        checkpoint = output_dir / f"{name}.pt"
+        if checkpoint.exists():
+            model.load_state_dict(torch.load(checkpoint, map_location="cpu", weights_only=True))
+            tqdm.write(f"Restored {name} refit from {checkpoint.name}")
+        else:
+            if config.steps not in train_counts:
+                train_counts[config.steps] = len(load_targets(training, "training", steps=config.steps))
+            loader = make_batch_loader(
+                DashcamDataset(
+                    training, steps=config.steps, flow_window=config.flow_window, crop=config.crop,
+                    training=True, seed=config.seed,
+                ),
+                batch_size=config.batch_size, workers=workers, device=device,
