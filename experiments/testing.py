@@ -123,3 +123,35 @@ def score_raw(
                 raise ValueError("The held-out routes contain no usable frame pairs")
 
     pairs = counts.total()
+    return {
+        "pairs": pairs,
+        "mae_mps": sum(absolute_error.values()) / pairs,
+        "mse_mps2": sum(squared_error.values()) / pairs,
+        "by_vehicle": {
+            vehicle: {
+                "pairs": count,
+                "mae_mps": absolute_error[vehicle] / count,
+                "mse_mps2": squared_error[vehicle] / count,
+            }
+            for vehicle, count in sorted(counts.items())
+        },
+    }
+
+
+def run_test(
+    data_dir: Path, output_dir: Path, configs: dict[str, Config], *, workers: int = 0,
+) -> dict[str, object]:
+    """Refit on all training routes and evaluate each model once per held-out pair."""
+    for name, config in configs.items():
+        if config.epochs is None or config.epochs < 1:
+            raise ValueError(f"Set the refit epoch count for {name} in experiments/testing.py")
+
+    data_dir = data_dir.resolve()
+    clip_root = comma2k19_root(data_dir)
+    train_loader, test_loader = make_loaders(clip_root, workers=0)
+    training = train_loader.dataset.videos
+    held_out = test_loader.dataset.videos
+    manifest = {
+        "data_dir": str(data_dir),
+        "training_clips": [video.relative_to(clip_root).as_posix() for video in training],
+        "test_clips": [video.relative_to(clip_root).as_posix() for video in held_out],
