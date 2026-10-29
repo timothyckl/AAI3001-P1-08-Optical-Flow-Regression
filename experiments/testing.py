@@ -186,3 +186,34 @@ def run_test(
                     training=True, seed=config.seed,
                 ),
                 batch_size=config.batch_size, workers=workers, device=device,
+            )
+            train_model(
+                name, model, loader, train_counts[config.steps], config.steps, device,
+                epochs=config.epochs, learning_rate=config.learning_rate, weight_decay=config.weight_decay,
+                augmentation=config.augmentation,
+            )
+            with atomic_output(checkpoint) as output:
+                torch.save(model.state_dict(), output)
+        metrics[name] = score_raw(name, model, held_out, clip_root, output_dir, device, config)
+        if metrics[name]["pairs"] != pairs:
+            raise ValueError(f"Scored pair counts differ for {name}")
+
+    report = {"baseline_speed_mps": baseline.speed, "models": metrics}
+    write_json(output_dir / "metrics.json", report)
+    return report
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
+    parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
+    parser.add_argument("--workers", type=int, default=0, help="Refit DataLoader workers (default: 0)")
+    args = parser.parse_args()
+    if args.workers < 0:
+        parser.error("--workers must be non-negative")
+    configs = {"cnn": cnn_config, "gru": gru_config, "transformer": transformer_config}
+    print(json.dumps(run_test(args.data_dir, args.output_dir, configs, workers=args.workers), indent=2))
+
+
+if __name__ == "__main__":
+    main()
