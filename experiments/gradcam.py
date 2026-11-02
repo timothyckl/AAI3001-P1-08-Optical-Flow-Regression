@@ -27,3 +27,31 @@ from .testing import OUTPUT_DIR as TEST_DIR, PREDICTION_BATCH_SIZE
 
 
 OUTPUT_DIR = Path(__file__).resolve().parent / "gradcam-results"
+PAIR_STRIDE = 20
+
+
+@dataclass(frozen=True)
+class Example:
+    clip: str
+    previous_frame: int
+    segment_start: int
+    target_mps: float
+    raw_mps: float
+
+    @property
+    def error(self) -> float:
+        return self.raw_mps - self.target_mps
+
+
+def select_examples(
+    predictions: Path, test_clips: set[str], history: int,
+) -> dict[str, tuple[Example, int]]:
+    """Select the median absolute-error example from each original group."""
+    groups: dict[str, list[Example]] = {"lower-error": [], "underestimation": []}
+    clip = ""
+    previous_frame = -1
+    segment_start = 0
+    with predictions.open(newline="", encoding="utf-8") as stream:
+        for row in tqdm(csv.DictReader(stream), desc="Reading held-out predictions", unit="pair"):
+            pair = int(row["previous_frame"])
+            if row["clip"] not in test_clips or pair < 0 or int(row["current_frame"]) != pair + 1:
