@@ -55,3 +55,31 @@ def select_examples(
         for row in tqdm(csv.DictReader(stream), desc="Reading held-out predictions", unit="pair"):
             pair = int(row["previous_frame"])
             if row["clip"] not in test_clips or pair < 0 or int(row["current_frame"]) != pair + 1:
+                raise ValueError(f"Invalid held-out frame pair in {predictions}")
+            if row["clip"] != clip or pair != previous_frame + 1:
+                clip = row["clip"]
+                segment_start = pair
+            previous_frame = pair
+            offset = pair - segment_start
+            if offset < history or (offset - history) % PAIR_STRIDE:
+                continue
+            example = Example(clip, pair, segment_start, float(row["target_mps"]), float(row["raw_mps"]))
+            if not isfinite(example.target_mps) or not isfinite(example.raw_mps):
+                raise ValueError(f"Non-finite prediction or target in {predictions}")
+            if abs(example.error) <= 0.5 and example.target_mps >= 5:
+                groups["lower-error"].append(example)
+            if example.error <= -5:
+                groups["underestimation"].append(example)
+
+    selected = {}
+    for name, candidates in groups.items():
+        if not candidates:
+            raise ValueError(f"No {name} candidates in {predictions}")
+        candidates.sort(key=lambda example: abs(example.error))
+        selected[name] = candidates[len(candidates) // 2], len(candidates)
+    return selected
+
+
+@torch.no_grad()
+def replay_pair(
+    model: FlowGRU, video: Path, example: Example, config: Config,
