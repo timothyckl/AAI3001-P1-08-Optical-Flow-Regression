@@ -83,3 +83,32 @@ def select_examples(
 @torch.no_grad()
 def replay_pair(
     model: FlowGRU, video: Path, example: Example, config: Config,
+) -> tuple[torch.Tensor, torch.Tensor | None]:
+    """Rebuild the state from the same contiguous valid segment as held-out testing."""
+    start, pair = example.segment_start, example.previous_frame
+    targets, valid = pair_labels(video.parent)
+    if (
+        not 0 <= start <= pair < len(valid)
+        or not valid[start:pair + 1].all()
+        or (start > 0 and valid[start - 1])
+        or not np.isclose(targets[pair], example.target_mps, atol=1e-5, rtol=0)
+    ):
+        raise ValueError(f"Saved prediction does not match frame labels in {video}")
+
+    preceding = int(valid[:start].sum())
+    state = None
+    with closing(clip_samples(video, 1, config.flow_window, crop=config.crop)) as samples:
+        history = islice(samples, preceding, preceding + pair - start)
+        while batch := list(islice(history, PREDICTION_BATCH_SIZE)):
+            flows = torch.stack([flow for flow, _ in batch])
+            _, state = model(flows.unsqueeze(0), state)
+        current = next(samples, None)
+    if current is None:
+        raise ValueError(f"Missing optical flow for pair {pair} in {video}")
+    return current[0], state
+
+
+def signed_grad_cam(
+    model: FlowGRU, flow: torch.Tensor, state: torch.Tensor | None,
+) -> tuple[float, np.ndarray, dict[str, float]]:
+    """Attribute predicted speed to the final encoder maps with GRU history fixed."""
