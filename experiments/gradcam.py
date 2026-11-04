@@ -140,3 +140,31 @@ def signed_grad_cam(
             try:
                 with torch.no_grad():
                     predictions.append(float(model(pair, state)[0][0, -1]))
+            finally:
+                hook.remove()
+        numeric = (predictions[1] - predictions[0]) / (2 * epsilon)
+        if np.isclose(numeric, magnitude, rtol=0.03, atol=2e-4):
+            return float(target.detach()), cam.numpy(), {
+                "analytic_directional_gradient": magnitude,
+                "finite_difference_gradient": numeric,
+                "finite_difference_epsilon": epsilon,
+            }
+    raise ValueError(f"Directional gradient check failed ({numeric:g} vs {magnitude:g})")
+
+
+def save_figure(
+    path: Path, name: str, frame: np.ndarray, cam: np.ndarray, scale: float, example: Example,
+) -> None:
+    """Render the second frame, aligned overlay and original feature grid."""
+    cmap = LinearSegmentedColormap.from_list("signed", ("#205e80", "#f5f8fa", "#ff7900"))
+    norm = TwoSlopeNorm(vmin=-scale, vcenter=0, vmax=scale)
+    figure = Figure(figsize=(12, 4.5), layout="constrained")
+    FigureCanvasAgg(figure)
+    axes = figure.subplots(1, 3)
+    title = name.replace("-", " ").capitalize()
+    figure.suptitle(
+        f"CNN-GRU signed Grad-CAM | {title}\n"
+        f"Label {example.target_mps:.2f} m/s · Prediction {example.raw_mps:.2f} m/s · "
+        f"Error {example.error:+.2f} m/s"
+    )
+    axes[0].imshow(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
