@@ -112,3 +112,31 @@ def signed_grad_cam(
     model: FlowGRU, flow: torch.Tensor, state: torch.Tensor | None,
 ) -> tuple[float, np.ndarray, dict[str, float]]:
     """Attribute predicted speed to the final encoder maps with GRU history fixed."""
+    activations: list[torch.Tensor] = []
+    layer = model.encoder.features
+    hook = layer.register_forward_hook(lambda _layer, _inputs, output: activations.append(output))
+    pair = flow[None, None]
+    try:
+        target = model(pair, state)[0][0, -1]
+        activation = activations[-1]
+        gradient, = torch.autograd.grad(target, activation)
+    finally:
+        hook.remove()
+
+    weights = gradient.mean(dim=(-2, -1), keepdim=True)
+    cam = (weights * activation).sum(dim=1)[0].detach()
+    magnitude = float(gradient.norm())
+    if cam.shape != (4, 10) or not torch.isfinite(cam).all() or not isfinite(magnitude) or magnitude == 0:
+        raise ValueError("Invalid signed Grad-CAM map or target gradient")
+
+    # A smaller perturbation can stay within the same ReLU region.
+    unit = gradient / magnitude
+    for epsilon in (0.01, 0.005, 0.0025):
+        predictions = []
+        for direction in (-1, 1):
+            hook = layer.register_forward_hook(
+                lambda _layer, _inputs, output: output + direction * epsilon * unit,
+            )
+            try:
+                with torch.no_grad():
+                    predictions.append(float(model(pair, state)[0][0, -1]))
