@@ -168,3 +168,32 @@ def save_figure(
         f"Error {example.error:+.2f} m/s"
     )
     axes[0].imshow(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+    axes[0].set_title("Second frame")
+    grey = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255
+    axes[1].imshow(0.6 * grey + 0.4, cmap="gray", vmin=0, vmax=1)
+    enlarged = cv2.resize(cam, (frame.shape[1], frame.shape[0]), interpolation=cv2.INTER_LINEAR)
+    axes[1].imshow(enlarged, cmap=cmap, norm=norm, alpha=0.86)
+    axes[1].set_title("Signed attribution overlay")
+    grid = axes[2].imshow(cam, cmap=cmap, norm=norm, interpolation="nearest")
+    axes[2].set_title("4 × 10 feature grid")
+    for axis in axes:
+        axis.set_axis_off()
+    figure.colorbar(grid, ax=axes.tolist(), orientation="horizontal", label="Signed attribution")
+    with atomic_output(path) as stream:
+        figure.savefig(stream, format="png", dpi=180)
+
+
+def analyse(test_dir: Path, output_dir: Path, data_dir: Path | None = None) -> None:
+    """Explain two saved raw predictions from the final held-out test."""
+    settings = json.loads((test_dir / "settings.json").read_text(encoding="utf-8"))
+    gru_settings = settings["configs"]["gru"]
+    config = Config(**{**gru_settings, "model_args": tuple(gru_settings["model_args"].items())})
+    data_dir = comma2k19_root(data_dir or Path(settings["data_dir"])).resolve()
+    checkpoint = test_dir / "gru.pt"
+    predictions = test_dir / "gru-predictions.csv"
+    examples = select_examples(predictions, set(settings["test_clips"]), config.steps - 1)
+
+    torch.set_num_threads(min(4, torch.get_num_threads()))
+    model = FlowGRU(**dict(config.model_args))
+    model.load_state_dict(torch.load(checkpoint, map_location="cpu", weights_only=True))
+    model.eval()
