@@ -197,3 +197,31 @@ def analyse(test_dir: Path, output_dir: Path, data_dir: Path | None = None) -> N
     model = FlowGRU(**dict(config.model_args))
     model.load_state_dict(torch.load(checkpoint, map_location="cpu", weights_only=True))
     model.eval()
+    results = []
+    for name, (example, count) in tqdm(examples.items(), desc="Computing signed Grad-CAM", unit="example"):
+        video = (data_dir / example.clip).resolve()
+        if not video.is_relative_to(data_dir):
+            raise ValueError(f"Clip path is outside the dataset: {example.clip}")
+        flow, state = replay_pair(model, video, example, config)
+        prediction, cam, check = signed_grad_cam(model, flow, state)
+        if not np.isclose(prediction, example.raw_mps, atol=1e-4, rtol=1e-5):
+            raise ValueError(f"Replayed speed differs from the saved prediction in {example.clip}")
+        frame = align_frame(read_frame(video, example.previous_frame + 1))
+        if config.crop:
+            frame = frame[slice(*CROP_ROWS)]
+        details = {
+            **asdict(example), "name": name, "candidate_count": count,
+            "current_frame": example.previous_frame + 1, "signed_error_mps": example.error,
+            "replayed_mps": prediction, "map_min": float(cam.min()), "map_max": float(cam.max()),
+            "gradient_check": check,
+        }
+        results.append((name, example, cam, frame, details))
+
+    scale = max(float(np.abs(cam).max()) for _, _, cam, _, _ in results)
+    if scale <= 0:
+        raise ValueError("Both signed attribution maps are zero")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for name, example, cam, frame, _ in results:
+        with atomic_output(output_dir / f"{name}-signed-map.npy") as stream:
+            np.save(stream, cam)
+        save_figure(output_dir / f"{name}-signed-grad-cam.png", name, frame, cam, scale, example)
