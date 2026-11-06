@@ -225,3 +225,31 @@ def analyse(test_dir: Path, output_dir: Path, data_dir: Path | None = None) -> N
         with atomic_output(output_dir / f"{name}-signed-map.npy") as stream:
             np.save(stream, cam)
         save_figure(output_dir / f"{name}-signed-grad-cam.png", name, frame, cam, scale, example)
+    write_json(output_dir / "metadata.json", {
+        "checkpoint_sha256": sha256(checkpoint.read_bytes()).hexdigest(),
+        "layer": "encoder.features (final post-ReLU feature maps)",
+        "target": "predicted speed in m/s for the current pair with GRU history fixed",
+        "method": "sum of feature maps weighted by the spatial mean of their target gradients",
+        "candidate_history_pairs": config.steps - 1,
+        "candidate_pair_stride": PAIR_STRIDE,
+        "selection": {
+            "lower-error": "median absolute error among candidates with |error| <= 0.5 m/s and target >= 5 m/s",
+            "underestimation": "median absolute error among candidates with signed error <= -5 m/s",
+        },
+        "shared_max_absolute_attribution": scale,
+        "examples": [details for _, _, _, _, details in results],
+    })
+    tqdm.write(f"Wrote signed Grad-CAM results to {output_dir}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--test-dir", type=Path, default=TEST_DIR, help="Saved final-testing outputs")
+    parser.add_argument("--data-dir", type=Path, help="Override the dataset path in the saved settings")
+    parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
+    args = parser.parse_args()
+    analyse(args.test_dir, args.output_dir, args.data_dir)
+
+
+if __name__ == "__main__":
+    main()
