@@ -70,3 +70,39 @@ def inspect_video(path: Path | str, name: str) -> Video:
         if not ok:
             raise ValueError("The first frame could not be decoded.")
         height, width = frame.shape[:2]
+        return Video(path, name, fps, int(count), width, height, frame_preview(frame))
+
+
+def read_labels(contents: bytes, video: Video) -> np.ndarray:
+    try:
+        values = np.array([
+            float(line) for line in contents.decode("utf-8-sig").splitlines() if line.strip()
+        ], dtype=np.float64)
+    except (ValueError, UnicodeError):
+        raise ValueError("Labels need one speed in m/s per line, without a header.") from None
+    if not len(values) or not np.isfinite(values).all() or (values < 0).any():
+        raise ValueError("Labels must be finite, non-negative speeds in m/s.")
+    seconds = ceil(video.duration)
+    if len(values) == video.frames:
+        return values
+    if len(values) == seconds:
+        return np.interp(np.arange(video.frames) / video.fps, np.arange(seconds) + 0.5, values)
+    raise ValueError(
+        f"Expected {video.frames:,} frame labels or {seconds:,} second labels. "
+        f"Received {len(values):,}."
+    )
+
+
+def frame_preview(frame: np.ndarray) -> str:
+    """Show the same road region as the model input, in colour."""
+    return image_url(align_frame(frame)[slice(*CROP_ROWS)], "jpeg")
+
+
+def image_url(image: np.ndarray, kind: str) -> str:
+    ok, encoded = cv2.imencode(f".{kind}", image)
+    if not ok:
+        raise ValueError("Could not encode the preview.")
+    return f"data:image/{kind};base64,{b64encode(encoded).decode('ascii')}"
+
+
+def flow_colour(flow: np.ndarray) -> np.ndarray:
