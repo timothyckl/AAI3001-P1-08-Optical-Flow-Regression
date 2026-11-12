@@ -97,3 +97,52 @@ export function App() {
             <Select value={demo.model} onValueChange={(model) => demo.chooseModel(model as Model)} disabled={demo.busy}>
               <SelectTrigger id="model" className="model-trigger"><SelectValue /></SelectTrigger>
               <SelectContent>
+                {Object.entries(models).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          {demo.running ? (
+            <Button type="button" size="lg" variant="outline" disabled={demo.phase !== "running"} onClick={demo.stop}>
+              <Square aria-hidden="true" /> Stop
+            </Button>
+          ) : (
+            <Button type="button" size="lg" disabled={demo.busy || !video} onClick={demo.start}>
+              <Play aria-hidden="true" fill="currentColor" />
+              {demo.phase === "complete" || demo.phase === "stopped" ? "Run again" : "Run"}
+            </Button>
+          )}
+        </CardContent>
+      </Card>
+
+      <div className="run-details">
+        <div className="file-details">
+          <span><Video aria-hidden="true" />{video?.name ?? "Video · 20 fps or higher · up to 500 MB"}</span>
+          {video && <span className="metadata">{video.width} × {video.height} · {Number(video.fps.toFixed(2))} fps</span>}
+          {video && (
+            <span className="label-details" title={demo.labels}>
+              <FileText aria-hidden="true" />
+              {demo.labels ?? "Optional .txt labels in m/s"}
+            </span>
+          )}
+        </div>
+        <div className="run-status">
+          <Badge variant="outline" data-phase={demo.loadingLabels ? undefined : demo.phase} role="status">
+            {demo.loadingLabels ? "Checking labels" : phaseLabels[demo.phase]}
+          </Badge>
+          {demo.running && <span>{Math.floor(demo.progress * 100)}%</span>}
+        </div>
+      </div>
+      {demo.running && <Progress className="run-progress" value={demo.progress * 100} aria-label="Inference progress" />}
+      {demo.error && <p className="error-message" role="alert">{demo.error}</p>}
+
+      <div className="preview-grid">
+        <Card className="preview-card">
+          <CardHeader className="preview-header">
+            <CardTitle><h2>Current frame</h2></CardTitle>
+          </CardHeader>
+          <CardContent className="media-content">
+            <MediaPreview source={preview?.frame ?? video?.frame} alt="Cropped dashcam frame">
+              <Film aria-hidden="true" /> Upload a video to preview its first frame.
+            </MediaPreview>
+          </CardContent>
+        </Card>
