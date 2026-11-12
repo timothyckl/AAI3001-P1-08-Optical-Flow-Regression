@@ -48,3 +48,52 @@ function MediaPreview({ source, alt, children }: { source?: string; alt: string;
     </div>
   )
 }
+
+function SpeedValue({ value }: { value?: number }) {
+  return (
+    <div className="speed-value">
+      <span className="speed-primary">{value?.toFixed(2) ?? "—"} m/s</span>
+      <span className="speed-secondary">{value === undefined ? "—" : (value * 3.6).toFixed(2)} km/h</span>
+    </div>
+  )
+}
+
+const phaseLabels = {
+  idle: "Awaiting video",
+  checking: "Checking video",
+  ready: "Ready",
+  starting: "Preparing",
+  running: "Processing",
+  stopping: "Stopping",
+  complete: "Complete",
+  stopped: "Stopped",
+}
+
+export function App() {
+  const demo = useSpeedDemo()
+  const { video, preview, points, activePoint } = demo
+  const speed = activePoint?.speed
+  const error = activePoint && activePoint.truth !== null ? Math.abs(activePoint.speed - activePoint.truth) : undefined
+
+  return (
+    <main className="dashboard">
+      <header className="page-heading">
+        <h1>Vehicle Speed Demo</h1>
+        <p>Estimate vehicle speed from dashcam footage.</p>
+      </header>
+
+      <Card className="toolbar">
+        <CardContent className="toolbar-content">
+          <div className="upload-actions">
+            <FileButton accept="video/*,.hevc,.h265,.mkv" disabled={demo.busy} onFile={demo.chooseVideo}>
+              <Upload aria-hidden="true" /> Upload video
+            </FileButton>
+            <FileButton accept=".txt,text/plain" disabled={demo.busy || !video} onFile={demo.chooseLabels}>
+              <FileText aria-hidden="true" /> Upload labels
+            </FileButton>
+          </div>
+          <div className="model-field">
+            <label htmlFor="model">Model</label>
+            <Select value={demo.model} onValueChange={(model) => demo.chooseModel(model as Model)} disabled={demo.busy}>
+              <SelectTrigger id="model" className="model-trigger"><SelectValue /></SelectTrigger>
+              <SelectContent>
