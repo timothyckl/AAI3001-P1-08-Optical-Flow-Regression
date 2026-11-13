@@ -106,3 +106,39 @@ def image_url(image: np.ndarray, kind: str) -> str:
 
 
 def flow_colour(flow: np.ndarray) -> np.ndarray:
+    magnitude, angle = cv2.cartToPolar(*flow)
+    hsv = np.empty((*magnitude.shape, 3), dtype=np.uint8)
+    hsv[..., 0] = (angle * (90 / np.pi)) % 180
+    hsv[..., 1] = 255
+    hsv[..., 2] = np.clip(magnitude / FLOW_DISPLAY_MAX, 0, 1) * 255
+    return cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+
+
+def flow_legend() -> bytes:
+    y, x = np.mgrid[-1:1:64j, -1:1:64j]
+    vectors = np.stack((x, y)).astype(np.float32) * FLOW_DISPLAY_MAX
+    alpha = ((x**2 + y**2 <= 1) * 255).astype(np.uint8)
+    return cv2.imencode(".png", np.dstack((flow_colour(vectors), alpha)))[1].tobytes()
+
+
+def pair_flow(previous: np.ndarray, current: np.ndarray, window: int, interval: float) -> np.ndarray:
+    flow = dense_flow(previous, current, window) / (TARGET_FPS * interval)
+    # The supplied checkpoints were trained on float16 flow caches.
+    return flow.astype(np.float16).astype(np.float32)
+
+
+def predict_video(
+    video: Video, model: Model, stopped: Event,
+) -> Iterator[tuple[Prediction, np.ndarray, np.ndarray]]:
+    """Infer every sampled pair, even when the client receives fewer previews."""
+    predictor = Predictor(model)
+    window = FLOW_WINDOWS[model]
+    with open_video(video.path) as capture:
+        previous = None
+        previous_index, index, sample = 0, -1, 0
+        while not stopped.is_set():
+            ok, frame = capture.read()
+            if not ok:
+                if index < video.frames - 2:
+                    raise ValueError("Decoding stopped early. Try re-encoding the video as MP4.")
+                return

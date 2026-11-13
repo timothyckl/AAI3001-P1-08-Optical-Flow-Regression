@@ -115,3 +115,119 @@ async def upload_video(request: Request, name: str = Query(min_length=1, max_len
         except BaseException as error:
             path.unlink(missing_ok=True)
             if isinstance(error, ValueError):
+                raise HTTPException(422, str(error)) from error
+            raise
+        app.state.uploads[video_id] = Upload(video)
+    return {
+        "id": video_id, "name": video.name, "fps": video.fps, "duration": video.duration,
+        "width": video.width, "height": video.height, "frame": video.preview,
+    }
+
+
+@app.put("/api/videos/{video_id}/labels")
+async def upload_labels(request: Request, video_id: UUID) -> dict:
+    upload = get_upload(video_id)
+    if upload.run is not None and upload.run is app.state.active_run:
+        raise HTTPException(409, "Stop the current run before changing labels.")
+    contents = bytearray()
+    async for chunk in upload_chunks(request, MAX_LABEL_BYTES, "labels"):
+        contents.extend(chunk)
+    try:
+        labels = await run_in_threadpool(read_labels, bytes(contents), upload.video)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    if upload.run is not None and upload.run is app.state.active_run:
+        raise HTTPException(409, "Stop the current run before changing labels.")
+    upload.labels = labels
+    predictions = upload.run.predictions if upload.run is not None else []
+    return {"points": [prediction.point(labels) for prediction in predictions]}
+
+
+def preview_updates(video: Video, run: Run) -> Iterator[tuple[list[Prediction], dict[str, str]]]:
+    """Send batches of scalar results with one aligned preview per batch."""
+    frames = predict_video(video, run.model, run.stopped)
+    pending = []
+    sent = monotonic()
+    try:
+        for prediction, frame, flow in frames:
+            pending.append(prediction)
+            if not run.predictions or monotonic() - sent >= UPDATE_INTERVAL:
+                yield pending, preview_pair(frame, flow)
+                pending = []
+                sent = monotonic()
+        if pending:
+            yield pending, preview_pair(frame, flow)
+    finally:
+        frames.close()
+
+
+async def stream_run(upload: Upload, run: Run) -> AsyncIterator[str]:
+    updates = preview_updates(upload.video, run)
+    try:
+        while update := await run_in_threadpool(next, updates, None):
+            predictions, previews = update
+            run.predictions.extend(predictions)
+            time = predictions[-1].time
+            yield json.dumps({
+                "type": "snapshot", "points": [p.point(upload.labels) for p in predictions],
+                "progress": min(time / upload.video.duration, 0.999), **previews,
+            }) + "\n"
+        if not run.predictions and not run.stopped.is_set():
+            raise ValueError("The video does not contain a usable frame pair.")
+        final = {"type": "stopped" if run.stopped.is_set() else "complete"}
+    except ValueError as error:
+        final = {"type": "error", "message": str(error)}
+    except Exception:
+        logging.exception("Video inference failed")
+        final = {"type": "error", "message": "Inference failed. Check that the model weights are available."}
+    finally:
+        with CancelScope(shield=True):
+            run.stopped.set()
+            await run_in_threadpool(updates.close)
+            upload.last_used = monotonic()
+            app.state.active_run = None
+    yield json.dumps(final) + "\n"
+
+
+@app.post("/api/videos/{video_id}/run")
+async def run_video(video_id: UUID, model: Model) -> StreamingResponse:
+    upload = get_upload(video_id)
+    if app.state.active_run is not None:
+        raise HTTPException(409, "Another run is active. Try again after it finishes.")
+    run = Run(model)
+    upload.run = app.state.active_run = run
+    return StreamingResponse(
+        stream_run(upload, run), media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/videos/{video_id}/stop", status_code=204)
+async def stop_video(video_id: UUID) -> Response:
+    upload = get_upload(video_id)
+    if upload.run is not None and upload.run is app.state.active_run:
+        upload.run.stopped.set()
+    return Response(status_code=204)
+
+
+@app.get("/api/videos/{video_id}/review/{index}")
+async def review_video(video_id: UUID, index: int) -> dict[str, str]:
+    upload = get_upload(video_id)
+    run = upload.run
+    if run is None or run is app.state.active_run:
+        raise HTTPException(409, "Review is available after the run stops.")
+    if not 0 <= index < len(run.predictions):
+        raise HTTPException(404, "This frame pair has no prediction.")
+    try:
+        return await run_in_threadpool(review_pair, upload.video, run.predictions[index], run.model)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.get("/api/flow-legend")
+def legend() -> Response:
+    return Response(flow_legend(), media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+
+
+if DIST.is_dir():
+    app.mount("/", StaticFiles(directory=DIST, html=True), name="dashboard")
