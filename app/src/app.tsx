@@ -146,3 +146,52 @@ export function App() {
             </MediaPreview>
           </CardContent>
         </Card>
+        <Card className="preview-card">
+          <CardHeader className="preview-header">
+            <CardTitle><h2>Optical flow</h2></CardTitle>
+          </CardHeader>
+          <CardContent className="media-content flow-content">
+            <MediaPreview source={preview?.flow} alt="Optical flow for the current frame pair">
+              <Activity aria-hidden="true" /> Motion appears when the model runs.
+            </MediaPreview>
+            <div className="flow-legend">
+              <img src={apiUrl("/flow-legend")} alt="" width={33} height={33} />
+              <span>Colour shows direction. Brightness shows magnitude.</span>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card className="analysis-card">
+        <CardHeader className="analysis-header">
+          <div className="speed-metrics">
+            <div className="speed-metric">
+              <CardTitle><h2>Predicted speed</h2></CardTitle>
+              <SpeedValue value={speed} />
+            </div>
+            <div className="speed-metric error-metric">
+              <h3>Absolute error</h3>
+              <SpeedValue value={error} />
+            </div>
+          </div>
+          <label className="truth-control">
+            Show true speed
+            <Switch size="sm" checked={demo.showTruth} disabled={!demo.labels} onCheckedChange={demo.setShowTruth} />
+          </label>
+        </CardHeader>
+        <CardContent>
+          <Suspense fallback={<div className="speed-chart" />}>
+            <SpeedChart points={points} activePoint={activePoint} duration={video?.duration} showTruth={demo.showTruth} />
+          </Suspense>
+          <ReviewTimeline
+            key={`${video?.id}-${demo.model}-${demo.running}`}
+            points={points}
+            selected={demo.activeIndex}
+            disabled={demo.busy}
+            onSeek={demo.seek}
+          />
+        </CardContent>
+      </Card>
+    </main>
+  )
+}
