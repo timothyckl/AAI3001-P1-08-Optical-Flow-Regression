@@ -39,3 +39,44 @@ def export_preprocessing(path: Path) -> None:
 
 
 def stage(directory: Path) -> None:
+    subprocess.run(
+        [str(APP / "node_modules" / ".bin" / "vite"), "build", "--outDir", str(directory / "public")],
+        cwd=APP, env={**os.environ, "VITE_VERCEL_UPLOADS": "1"}, check=True,
+    )
+    # Vercel needs the Blob SDK for signing. The browser assets are already built.
+    package = json.loads((APP / "package.json").read_text())
+    runtime = {"name": package["name"], "private": True, "type": "module",
+               "dependencies": {"@vercel/blob": package["dependencies"]["@vercel/blob"]}}
+    (directory / "package.json").write_text(json.dumps(runtime, indent=2) + "\n")
+    for name in ("vercel.json", "requirements.txt"):
+        shutil.copy2(HOSTING / name, directory / name)
+    (directory / ".python-version").write_text("3.13\n")
+    (directory / "api").mkdir()
+    shutil.copy2(HOSTING / "blob.js", directory / "api" / "blob.js")
+    shutil.copy2(HOSTING / "index.py", directory / "api" / "dashcam.py")
+    package = directory / "app"
+    (package / "onnx").mkdir(parents=True)
+    for name in ("server.py", "storage.py", "inference.py"):
+        shutil.copy2(HOSTING / name, package / name)
+    shutil.copy2(APP / "video.py", package / "video.py")
+    for name in MODELS:
+        shutil.copy2(ONNX / name, package / "onnx" / name)
+    export_preprocessing(directory / "dataset.py")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    args = parser.parse_args()
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        stage(root)
+        with ZipFile(args.archive, "x", compression=ZIP_DEFLATED) as archive:
+            for path in sorted(root.rglob("*")):
+                if path.is_file():
+                    archive.write(path, path.relative_to(root))
+    print(args.archive.resolve())
+
+
+if __name__ == "__main__":
+    main()
