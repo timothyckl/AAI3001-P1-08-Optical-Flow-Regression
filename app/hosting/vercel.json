@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "",
+  "outputDirectory": "public",
+  "regions": ["sin1"],
+  "functions": {
+    "api/dashcam.py": {
+      "includeFiles": "{app/**,dataset.py}",
+      "excludeFiles": "{node_modules/**,public/**,api/blob.js,package*.json}",
+      "maxDuration": 300
+    }
+  }
+}
