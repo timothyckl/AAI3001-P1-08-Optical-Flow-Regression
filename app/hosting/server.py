@@ -69,3 +69,73 @@ def labels_for(url, video):
                 raise ValueError("Choose a labels file no larger than 20 MB.")
     return read_labels(bytes(contents), video)
 
+
+@app.put("/api/videos/{video_id}/labels")
+def register_labels(video_id: UUID, receipt: UploadReceipt):
+    verify_receipt(receipt, "labels")
+    with connect() as db:
+        row = get_video(db, video_id)
+        try:
+            labels = labels_for(receipt.url, video_from_row(row))
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        with db.transaction():
+            row = get_video(db, video_id, lock=True)
+            if row["state"] == "running" and row["recent"]:
+                raise HTTPException(409, "Stop the current run before changing labels.")
+            db.execute("UPDATE dashcam_videos SET labels_url = %s WHERE id = %s", (receipt.url, video_id))
+            points = [
+                prediction_from_row(point).point(labels) for point in db.execute(
+                    "SELECT * FROM dashcam_points WHERE video_id = %s ORDER BY position", (video_id,),
+                )
+            ]
+    return StreamingResponse(json.JSONEncoder().iterencode({"points": points}), media_type="application/json")
+
+
+def stream_run(row: dict, run_id: UUID, model: Model) -> Iterator[str]:
+    video = video_from_row(row)
+    video_id = row["id"]
+    stopped = Event()
+    frames = predict_video(video, model, stopped)
+    started = sent = monotonic()
+    saved = 0
+    pending = []
+    status = "error"
+    terminal = {"type": "error", "message": "Inference failed. Try the video again."}
+    try:
+        labels = labels_for(row["labels_url"], video)
+        with connect() as db:
+            def snapshots():
+                nonlocal saved
+                with db.transaction(), db.cursor() as cursor:
+                    cursor.executemany("""
+                        INSERT INTO dashcam_points VALUES (%s, %s, %s, %s, %s, %s)
+                    """, [
+                        (video_id, i, point.first, point.second, point.time, point.speed)
+                        for i, point in enumerate(pending, start=saved)
+                    ])
+                    state = cursor.execute("""
+                        UPDATE dashcam_videos SET updated = now()
+                        WHERE id = %s AND run_id = %s RETURNING stop
+                    """, (video_id, run_id)).fetchone()
+                    if state is None:
+                        raise ValueError("This run is no longer active.")
+                if state["stop"]:
+                    stopped.set()
+                saved += len(pending)
+                payload = {
+                    "type": "snapshot", "points": [point.point(labels) for point in pending],
+                    "progress": min(pending[-1].time / video.duration, 0.999),
+                    **preview_pair(frame, flow),
+                }
+                pending.clear()
+                return json.dumps(payload, separators=(",", ":")) + "\n"
+
+            timed_out = False
+            for prediction, frame, flow in frames:
+                pending.append(prediction)
+                now = monotonic()
+                if not saved or now - sent >= UPDATE_INTERVAL:
+                    yield snapshots()
+                    sent = now
+                if now - started >= RUN_BUDGET:

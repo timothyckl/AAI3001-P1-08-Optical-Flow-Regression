@@ -142,3 +142,39 @@ def predict_video(
                 if index < video.frames - 2:
                     raise ValueError("Decoding stopped early. Try re-encoding the video as MP4.")
                 return
+            index += 1
+            # Use the closest source frame to each point on the 20 Hz grid.
+            if index < floor(sample * video.fps / TARGET_FPS + 0.5):
+                continue
+            sample += 1
+            current = prepare_frame(frame)
+            if previous is not None:
+                interval = (index - previous_index) / video.fps
+                flow = pair_flow(previous, current, window, interval)
+                speed = predictor.predict(flow)
+                if not isfinite(speed):
+                    raise ValueError("The model produced an invalid speed for this video.")
+                yield Prediction(previous_index, index, index / video.fps, speed), frame, flow
+            previous, previous_index = current, index
+
+
+def preview_pair(frame: np.ndarray, flow: np.ndarray) -> dict[str, str]:
+    return {"frame": frame_preview(frame), "flow": image_url(flow_colour(flow), "png")}
+
+
+def review_pair(video: Video, prediction: Prediction, model: Model) -> dict[str, str]:
+    """Recreate the selected pair's visuals without rerunning its model."""
+    with open_video(video.path) as capture:
+        capture.set(cv2.CAP_PROP_POS_FRAMES, prediction.first)
+        ok, first = capture.read()
+        if not ok:
+            raise ValueError("The selected frame pair could not be decoded.")
+        for _ in range(prediction.second - prediction.first):
+            ok, second = capture.read()
+            if not ok:
+                raise ValueError("The selected frame pair could not be decoded.")
+    flow = pair_flow(
+        prepare_frame(first), prepare_frame(second), FLOW_WINDOWS[model],
+        (prediction.second - prediction.first) / video.fps,
+    )
+    return preview_pair(second, flow)
