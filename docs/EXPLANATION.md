@@ -16,3 +16,12 @@ All three neural models encode each flow map with a CNN. The **CNN** predicts a 
 
 The **CNN-Transformer** uses causal attention over up to 40 encoded maps. Causal masking lets training process the positions of a window together while keeping future positions out of each prediction. In the demo, the Transformer encodes each new map once and runs attention over the recent features. The GRU processes pairs in sequence and updates its state once per pair.
 
+## Why split by route?
+
+Nearby clips from the same recording often share scenery, lighting and driving conditions. Assigning the entire route to one split keeps those clips together. About 20% of route IDs are reserved for final testing. The other routes are assigned to five folds with an emphasis on balancing the number of scoreable pairs per vehicle. The resulting scores describe performance on held-out recordings within comma2k19. Different recordings can still cover the same roads.
+
+Within each fold, the mean-speed baseline uses only training labels. It provides a constant prediction against which to judge whether the models benefit from seeing motion. Neural models train for 30 epochs, with the checkpoint selected by the lowest validation MSE. All four models are scored on the same valid pairs from complete 40-pair validation windows, so the CNN and baseline get the same comparison set as the temporal models.
+
+Ablations and sweeps change one setting at a time and reuse the recorded folds, holding route assignment fixed. The augmentation ablation uses only reference fold 3, so its measured effect comes from one split. Final testing refits the selected configurations on all training routes and reports raw prediction errors on the held-out routes, overall and by vehicle. MAE gives the average size of the error in m/s. MSE weights larger misses more heavily. [Experiment commands](../README.md#reproduce-the-experiments)
+
+## What does signed Grad-CAM show?
