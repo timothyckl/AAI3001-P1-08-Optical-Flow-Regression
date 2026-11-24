@@ -33,3 +33,21 @@ All four modules accept `--data-dir` and `--output-dir`. Comparison and testing 
 | `gradcam` | `--test-dir experiments/testing-results` | `gradcam-results/` | Two signed maps (PNG and NPY), `metadata.json` |
 
 ### Ablation and sweep values
+
+Both use `--ablation` to select a setting. Boolean values use `0` for off and `1` for on.
+
+| Type | Setting | Values | Models |
+| --- | --- | --- | --- |
+| Ablation | `crop` | `0` | All neural models |
+| Ablation | `spatial_pool` | `1` | CNN |
+| Ablation | `augmentation` | `0` | All neural models, on reference fold 3 only |
+| Ablation | `positional_embedding` | `0` | CNN-Transformer |
+| Sweep | `flow_window` | `9`, `21` | All neural models |
+| Sweep | `feature_dim` | `64`, `256` | CNN |
+| Sweep | `hidden` | `64`, `256` | CNN-GRU |
+| Sweep | `heads` | `2`, `8` | CNN-Transformer |
+| Sweep | `learning_rate` | `3e-4`, `3e-3` | CNN, CNN-GRU |
+| Sweep | `weight_decay` | `0`, `1e-3` | CNN, CNN-GRU |
+
+## App inputs and limits
+
