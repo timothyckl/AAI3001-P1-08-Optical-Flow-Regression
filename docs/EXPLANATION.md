@@ -25,3 +25,11 @@ Within each fold, the mean-speed baseline uses only training labels. It provides
 Ablations and sweeps change one setting at a time and reuse the recorded folds, holding route assignment fixed. The augmentation ablation uses only reference fold 3, so its measured effect comes from one split. Final testing refits the selected configurations on all training routes and reports raw prediction errors on the held-out routes, overall and by vehicle. MAE gives the average size of the error in m/s. MSE weights larger misses more heavily. [Experiment commands](../README.md#reproduce-the-experiments)
 
 ## What does signed Grad-CAM show?
+
+The analysis replays two held-out CNN-GRU predictions, one with low error and one with substantial underestimation. It weights the final CNN feature maps by their gradients with respect to predicted speed, holding the earlier GRU state fixed. Positive and negative values highlight regions associated with higher and lower estimates, respectively. Each map describes the model's local sensitivity for that particular pair and history.
+
+## Why use two inference runtimes?
+
+The local app loads the pretrained checkpoints directly with PyTorch. The Vercel deployment runs ONNX exports of those checkpoints to keep PyTorch out of the function bundle. Both use the same dashboard and sample uploaded footage on a 20 fps grid. The demo uses pretrained model checkpoints. The held-out experiment refits its models on comma2k19. [Demo checkpoints](REFERENCE.md#demo-checkpoints)
+
+The local server keeps predictions in memory. On Vercel, private Blob storage holds the uploaded video and Postgres holds the run status and the prediction records, since review can arrive at a different function invocation. Each review request reads the original frame pair and recomputes its flow while displaying the saved speed. This keeps the frame, flow and prediction aligned without storing a flow map for every pair.
