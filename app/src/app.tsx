@@ -78,7 +78,7 @@ export function App() {
   return (
     <main className="dashboard">
       <header className="page-heading">
-        <h1>Vehicle Speed Demo</h1>
+        <h1>Optical Flow Regression</h1>
         <p>Estimate vehicle speed from dashcam footage.</p>
       </header>
 

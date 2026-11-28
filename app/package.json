@@ -1,5 +1,5 @@
 {
-  "name": "dashcam-speed-demo",
+  "name": "optical-flow-regression",
   "private": true,
   "type": "module",
   "scripts": {

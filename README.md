@@ -1,4 +1,4 @@
-# Dashcam Speed Regression
+# Optical Flow Regression
 
 Estimates vehicle speed from forward-facing dashcam footage using on-demand optical flow. The browser demo runs three neural models, and the experiment runners compare them with a mean-speed baseline on comma2k19.
 
