@@ -4,6 +4,19 @@ Estimates vehicle speed from forward-facing dashcam footage using on-demand opti
 
 [Open the live demo](https://dashcam-speed-demo.vercel.app/)
 
+## Project Structure
+
+```text
+├── app/          # Demo dashboard, inference API, and deployment files
+├── data/         # Local comma2k19 dataset (not tracked)
+├── docs/         # Tutorial, reference, and project explanation
+├── experiments/  # Model comparison, ablations, testing, and Grad-CAM
+├── models/       # Baseline and neural speed regressors
+├── runs/         # TensorBoard event logs
+├── slides/       # Project presentation
+└── weights/      # Trained model checkpoints
+```
+
 ## Getting Started
 
 Run commands from the repository root.
